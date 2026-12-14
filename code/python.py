@@ -27,7 +27,7 @@ __description__ = ("Fast answers for chats: start typing a message and a panel w
                    "Быстрые ответы в чате: начните писать сообщение — над клавиатурой "
                    "появится панель с готовыми ответами.")
 __author__ = "@itNotMax - @MaxExteraPlugins"
-__version__ = "1.0.4"
+__version__ = "1.0.5"
 __icon__ = "MaxExteraPluginsStickers/28"
 __min_version__ = "12.10.6"
 __app_version__ = ">=12.1.1"
@@ -66,60 +66,65 @@ def _activity():
     return None
 
 
-class _WrappedClickListener(object):
+def _make_wrapped_click_listener(plugin, container, original):
+    from java import dynamic_proxy
+    from org.telegram.ui.Components import RecyclerListView
+    class _WrappedClickListener(dynamic_proxy(RecyclerListView.OnItemClickListener)):
 
-    def __init__(self, plugin, container, original):
-        self._plugin = plugin
-        self._container = container
-        self._original = original
+        def __init__(self, plugin, container, original):
+            super().__init__()
+            self._plugin = plugin
+            self._container = container
+            self._original = original
 
-    def onItemClick(self, view, position):
-        plugin = self._plugin
-        try:
-            if not plugin.active:
-                self._call_original(view, position)
-                return
-            container = self._container
-            adapter = container.getAdapter()
-            if adapter is None:
-                self._call_original(view, position)
-                return
-            item = adapter.getItem(position)
-            if item is None:
-                self._call_original(view, position)
-                return
-            from org.telegram.tgnet import TLRPC
-            if isinstance(item, TLRPC.TL_botInlineResult):
-                res_id = str(item.id) if item.id is not None else ""
-                if res_id.startswith(ID_PREFIX):
-                    payload = plugin.pop_answer(res_id)
-                    if payload:
-                        answer = payload.get("a") or ""
-                        if answer:
-                            fragment = get_last_fragment()
-                            if fragment is not None:
-                                ev = get_private_field(fragment, "chatActivityEnterView")
-                                if ev is not None:
-                                    ev.setFieldText(answer)
-                                    plugin.apply_styles_to_input(ev, payload)
-                                    plugin.log("fast_answers: wrapped click: intercepted, answer_len=" + str(len(answer)))
-                                    try:
-                                        from android.view import View
-                                        container.setVisibility(View.GONE)
-                                    except Exception:
-                                        pass
-                                    return
-            self._call_original(view, position)
-        except Exception as e:
-            plugin.log("fast_answers: wrapped click error: " + repr(e))
-            self._call_original(view, position)
-
-    def _call_original(self, view, position):
-        if self._original is not None:
+        def onItemClick(self, view, position):
+            plugin = self._plugin
             try:
-                self._original.onItemClick(view, position)
-            except Exception:
-                pass
+                if not plugin.active:
+                    self._call_original(view, position)
+                    return
+                container = self._container
+                adapter = container.getAdapter()
+                if adapter is None:
+                    self._call_original(view, position)
+                    return
+                item = adapter.getItem(position)
+                if item is None:
+                    self._call_original(view, position)
+                    return
+                from org.telegram.tgnet import TLRPC
+                if isinstance(item, TLRPC.TL_botInlineResult):
+                    res_id = str(item.id) if item.id is not None else ""
+                    if res_id.startswith(ID_PREFIX):
+                        payload = plugin.pop_answer(res_id)
+                        if payload:
+                            answer = payload.get("a") or ""
+                            if answer:
+                                fragment = get_last_fragment()
+                                if fragment is not None:
+                                    ev = get_private_field(fragment, "chatActivityEnterView")
+                                    if ev is not None:
+                                        ev.setFieldText(answer)
+                                        plugin.apply_styles_to_input(ev, payload)
+                                        plugin.log("fast_answers: wrapped click: intercepted, answer_len=" + str(len(answer)))
+                                        try:
+                                            from android.view import View
+                                            container.setVisibility(View.GONE)
+                                        except Exception:
+                                            pass
+                                        return
+                self._call_original(view, position)
+            except Exception as e:
+                plugin.log("fast_answers: wrapped click error: " + repr(e))
+                self._call_original(view, position)
+
+        def _call_original(self, view, position):
+            if self._original is not None:
+                try:
+                    self._original.onItemClick(view, position)
+                except Exception:
+                    pass
+    return _WrappedClickListener(plugin, container, original)
 
 
 class _SearchHook(MethodHook):
@@ -215,7 +220,8 @@ class _UpdateVisibilityHook(MethodHook):
             container = param.thisObject
             if container is None:
                 return
-            cid = id(container)
+            from java.lang import System as JSystem
+            cid = int(JSystem.identityHashCode(container))
             if cid in _wrapped_containers:
                 return
             list_view = get_private_field(container, "listView")
@@ -224,7 +230,7 @@ class _UpdateVisibilityHook(MethodHook):
             current_listener = get_private_field(container, "mentionsOnItemClickListener")
             if current_listener is None:
                 return
-            wrapped = _WrappedClickListener(plugin, container, current_listener)
+            wrapped = _make_wrapped_click_listener(plugin, container, current_listener)
             list_view.setOnItemClickListener(wrapped)
             _wrapped_containers.add(cid)
             plugin.log("fast_answers: updateVisibility hook: wrapped click listener, container_id=" + str(cid))
@@ -309,12 +315,27 @@ class AuthorChannelHelper:
 
     def on_event(self, event_type):
         try:
+            if self._stopped or self.plugin.get_setting("was_subscribed", False):
+                return
             name = str(event_type).upper()
             if name.endswith("START") or name.endswith("RESUME"):
-                if self.is_subscribed() and not self.plugin.get_setting("was_subscribed", False):
-                    self.plugin.set_setting("was_subscribed", True)
-                    self._dismiss_active_dialog()
-                    self._notify_subscribed()
+                def _bg_check():
+                    try:
+                        if self._stopped or self.plugin.get_setting("was_subscribed", False):
+                            return
+                        if self.is_subscribed():
+                            def _ui_done():
+                                if self._stopped:
+                                    return
+                                self.plugin.set_setting("was_subscribed", True)
+                                self._dismiss_active_dialog()
+                                self._notify_subscribed()
+                            from android_utils import run_on_ui_thread
+                            run_on_ui_thread(_ui_done)
+                    except Exception:
+                        pass
+                from client_utils import run_on_queue, EXTERNAL_NETWORK_QUEUE
+                run_on_queue(_bg_check, EXTERNAL_NETWORK_QUEUE)
         except Exception:
             pass
 
@@ -339,19 +360,28 @@ class AuthorChannelHelper:
     def _load_remote_links_async(self):
         def worker():
             try:
-                import urllib.request, json
+                if self._stopped:
+                    return
+                import time, urllib.request, json
+                now = int(time.time())
+                last_ts = int(self.plugin.get_setting("remote_links_cache_ts", 0) or 0)
+                if now - last_ts < 21600 and self.plugin.get_setting("remote_links_cache", None):
+                    if not int(self.plugin.get_setting("resolved_channel_id", 0) or 0):
+                        links = self._get_links()
+                        self._resolve_channel_in_telegram(links.get("channel_username", "MaxExteraPlugins"))
+                    return
                 req = urllib.request.Request(self.CONFIG_URL, headers={"User-Agent": "MaxExteraPlugins"})
                 with urllib.request.urlopen(req, timeout=4) as resp:
-                    if resp.status == 200:
+                    if resp.status == 200 and not self._stopped:
                         data = json.loads(resp.read().decode("utf-8"))
                         if isinstance(data, dict):
                             self.plugin.set_setting("remote_links_cache", json.dumps(data))
+                            self.plugin.set_setting("remote_links_cache_ts", now)
                             self._resolve_channel_in_telegram(data.get("channel_username", "MaxExteraPlugins"))
             except Exception:
                 pass
-        import threading
-        t = threading.Thread(target=worker, daemon=True)
-        t.start()
+        from client_utils import run_on_queue, EXTERNAL_NETWORK_QUEUE
+        run_on_queue(worker, EXTERNAL_NETWORK_QUEUE)
 
     def _open_url(self, url: str, view=None):
         try:
@@ -374,30 +404,34 @@ class AuthorChannelHelper:
     def _resolve_channel_in_telegram(self, username: str):
         try:
             from org.telegram.messenger import UserConfig, MessagesController
-            from org.telegram.tgnet import TLRPC, ConnectionsManager, RequestDelegate
-            clean_user = username.lstrip("@")
+            from org.telegram.tgnet import TLRPC, ConnectionsManager
+            from client_utils import RequestCallback
+            clean_user = str(username or "").lstrip("@")
+            if not clean_user:
+                return
             acc = int(UserConfig.selectedAccount)
             mc = MessagesController.getInstance(acc)
             if not mc: return
             req = TLRPC.TL_contacts_resolveUsername()
             req.username = clean_user
             helper_ref = self
-            class Delegate(RequestDelegate):
-                def run(self, response, error):
-                    if error is None and response is not None:
-                        chats = getattr(response, "chats", None)
-                        if chats is not None and chats.size() > 0:
-                            for a in range(UserConfig.MAX_ACCOUNT_COUNT):
-                                try:
-                                    if UserConfig.getInstance(a).isClientActivated():
-                                        MessagesController.getInstance(a).putChats(chats, False)
-                                except Exception:
-                                    pass
-                            c = chats.get(0)
-                            cid = getattr(c, "id", 0)
-                            if cid > 0:
-                                helper_ref.plugin.set_setting("resolved_channel_id", int(cid))
-            ConnectionsManager.getInstance(acc).sendRequest(req, Delegate())
+            def _on_resolved(response, error):
+                try:
+                    if helper_ref._stopped or error is not None or response is None:
+                        return
+                    chats = getattr(response, "chats", None)
+                    if chats is not None and chats.size() > 0:
+                        try:
+                            MessagesController.getInstance(acc).putChats(chats, False)
+                        except Exception:
+                            pass
+                        c = chats.get(0)
+                        cid = getattr(c, "id", 0)
+                        if cid > 0:
+                            helper_ref.plugin.set_setting("resolved_channel_id", int(cid))
+                except Exception:
+                    pass
+            ConnectionsManager.getInstance(acc).sendRequest(req, RequestCallback(_on_resolved, acc))
         except Exception:
             pass
 
@@ -453,7 +487,7 @@ class AuthorChannelHelper:
                             d_chan = getattr(mc, "dialogsChannelsOnly", None)
                             if d_chan is not None and d_chan.size() > 0:
                                 dialog_lists.append(d_chan)
-                            d_all = getattr(mc, "allDialogs", None)
+                            d_all = mc.getAllDialogs() if hasattr(mc, "getAllDialogs") else getattr(mc, "allDialogs", None)
                             if d_all is not None and d_all.size() > 0:
                                 dialog_lists.append(d_all)
 
@@ -516,25 +550,7 @@ class AuthorChannelHelper:
                                     except Exception:
                                         pass
 
-                                try:
-                                    cur = db.queryFinalized("SELECT uid, name FROM chats WHERE LOWER(name) LIKE ?", ["%" + target + "%"])
-                                    if cur is not None:
-                                        while cur.next():
-                                            c_id = cur.longValue(0)
-                                            if c_id > 0:
-                                                if not saved_cid:
-                                                    saved_cid = int(c_id)
-                                                    self.plugin.set_setting("resolved_channel_id", saved_cid)
-                                                cur_d = db.queryFinalized("SELECT did FROM dialogs WHERE did = ?", [JLong(-c_id)])
-                                                if cur_d is not None:
-                                                    in_dlg = bool(cur_d.next())
-                                                    cur_d.dispose()
-                                                    if in_dlg:
-                                                        cur.dispose()
-                                                        return True
-                                        cur.dispose()
-                                except Exception:
-                                    pass
+                                pass
                         except Exception:
                             pass
                 except Exception:
@@ -615,26 +631,8 @@ class AuthorChannelHelper:
             res.extend(author_items)
             res.append(Divider())
 
-        cleaned_items = []
         if original_items:
-            skipping_info = False
-            for item in original_items:
-                item_cls = type(item).__name__
-                if item_cls == "Header":
-                    txt = str(getattr(item, "text", "") or getattr(item, "title", "") or "").lower()
-                    if "информ" in txt or "inform" in txt:
-                        skipping_info = True
-                        continue
-                    else:
-                        skipping_info = False
-                elif skipping_info and item_cls == "Divider":
-                    skipping_info = False
-                    continue
-
-                if not skipping_info:
-                    cleaned_items.append(item)
-
-        res.extend(cleaned_items)
+            res.extend(original_items)
         return res
 
     def _dismiss_active_dialog(self):
@@ -648,7 +646,8 @@ class AuthorChannelHelper:
     def _is_dialog_active(self) -> bool:
         try:
             if self._active_dialog is not None:
-                return bool(self._active_dialog.isShowing())
+                dlg = self._active_dialog.get_dialog() if hasattr(self._active_dialog, "get_dialog") else self._active_dialog
+                return bool(dlg is not None and dlg.isShowing())
         except Exception:
             pass
         return False
@@ -663,7 +662,7 @@ class AuthorChannelHelper:
     def _check_initial_subscription_flow(self):
         def flow():
             try:
-                if self.plugin.get_setting("never_show_sub_prompt", False):
+                if self._stopped or self.plugin.get_setting("never_show_sub_prompt", False):
                     return
 
                 current_ver = str(getattr(self.plugin, "__version__", globals().get("__version__", "1.0.0")) or "1.0.0")
@@ -678,11 +677,12 @@ class AuthorChannelHelper:
                     self.plugin.set_setting("was_subscribed", True)
                     return
 
-                self._show_subscription_prompt(current_ver)
+                if not self._stopped:
+                    self._show_subscription_prompt(current_ver)
             except Exception:
                 pass
-        from android_utils import run_on_ui_thread
-        run_on_ui_thread(flow, 1500)
+        from client_utils import run_on_queue, EXTERNAL_NETWORK_QUEUE
+        run_on_queue(flow, EXTERNAL_NETWORK_QUEUE, 1500)
 
     def _create_card_content(self, act, title_text, message_text):
         try:
@@ -690,7 +690,6 @@ class AuthorChannelHelper:
             from android.view import Gravity
             from org.telegram.messenger import AndroidUtilities
             from org.telegram.ui.ActionBar import Theme
-            from client_utils import create_sticker_drawable
 
             dp = AndroidUtilities.dp
 
@@ -702,7 +701,10 @@ class AuthorChannelHelper:
             sticker_drawable = None
             if self.icon_sticker:
                 try:
-                    sticker_drawable = create_sticker_drawable(self.icon_sticker, dp(120), dp(120))
+                    import client_utils as _cu
+                    _csd_fn = getattr(_cu, "create_sticker_drawable", None)
+                    if callable(_csd_fn):
+                        sticker_drawable = _csd_fn(self.icon_sticker, dp(120), dp(120))
                 except Exception:
                     pass
 
@@ -743,7 +745,7 @@ class AuthorChannelHelper:
     def _show_subscription_prompt(self, current_ver: str):
         def show():
             try:
-                if self._is_dialog_active(): return
+                if self._stopped or self._is_dialog_active(): return
                 from client_utils import get_last_fragment
                 frag = get_last_fragment()
                 if not frag: return
@@ -910,7 +912,7 @@ class FastAnswers(BasePlugin):
                     out.append(entry)
             return out
         except Exception:
-            return list(DEFAULT_ENTRIES)
+            return self._default_entries()
 
     def _save_entries(self, reload=True):
         self.set_setting(ENTRIES_KEY, json.dumps(self._entries, ensure_ascii=False), reload_settings=reload)
@@ -1007,10 +1009,6 @@ class FastAnswers(BasePlugin):
                 on_click=lambda v: run_on_ui_thread(lambda: self._open_how_works()),
             ),
         ])
-        if hasattr(self, "_author_helper"):
-
-            return self._author_helper.prepend_settings(items)
-
         return items
 
     def _open_how_works(self):
@@ -1189,8 +1187,25 @@ class FastAnswers(BasePlugin):
     def _apply_entry(self, index, answer_field, kw_field, bld):
         try:
             editable = answer_field.getText()
-            answer = str(editable).strip()
-            runs, quotes = self._collect_runs(editable)
+            raw_str = str(editable)
+            lead = len(raw_str) - len(raw_str.lstrip())
+            answer = raw_str.strip()
+            alen = len(answer)
+            raw_runs, raw_quotes = self._collect_runs(editable)
+            runs = []
+            for r in raw_runs:
+                if isinstance(r, (list, tuple)) and len(r) >= 3:
+                    ns = max(0, min(alen, int(r[0]) - lead))
+                    ne = max(0, min(alen, int(r[1]) - lead))
+                    if ne > ns:
+                        runs.append([ns, ne, r[2]])
+            quotes = []
+            for q in raw_quotes:
+                if isinstance(q, (list, tuple)) and len(q) >= 2:
+                    ns = max(0, min(alen, int(q[0]) - lead))
+                    ne = max(0, min(alen, int(q[1]) - lead))
+                    if ne > ns:
+                        quotes.append([ns, ne])
             kws = self._parse_keywords(str(kw_field.getText()))
         except Exception as e:
             self.log("fast_answers: save entry read error: " + repr(e))
@@ -1239,7 +1254,7 @@ class FastAnswers(BasePlugin):
 
     def _accent_color(self):
         try:
-            return Theme.getColor(Theme.key_dialogTextBlue3)
+            return Theme.getColor(Theme.key_dialogTextBlue2)
         except Exception:
             try:
                 return Theme.getColor(Theme.key_featuredStickers_addButton)
@@ -1353,7 +1368,7 @@ class FastAnswers(BasePlugin):
             except Exception:
                 pass
             try:
-                sel_color = Theme.getColor(Theme.key_listSelectorSDK21)
+                sel_color = Theme.getColor(Theme.key_listSelector)
             except Exception:
                 pass
 
