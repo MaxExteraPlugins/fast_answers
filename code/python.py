@@ -4,6 +4,7 @@ import json
 import re
 import traceback
 
+from java import jclass
 from java.util import ArrayList, Locale
 from java.lang import Boolean, Class, Object
 
@@ -27,7 +28,7 @@ __description__ = ("Fast answers for chats: start typing a message and a panel w
                    "Быстрые ответы в чате: начните писать сообщение — над клавиатурой "
                    "появится панель с готовыми ответами.")
 __author__ = "@itNotMax - @MaxExteraPlugins"
-__version__ = "1.0.5"
+__version__ = "1.1.0"
 __icon__ = "MaxExteraPluginsStickers/28"
 __min_version__ = "12.10.6"
 __app_version__ = ">=12.1.1"
@@ -64,6 +65,250 @@ def _activity():
     except Exception:
         pass
     return None
+
+
+# ------------------------------------------------------------------
+# Material Design 3 (Material You) pure-Python UI helpers
+# Supports Android 12+ Dynamic Color with tonal M3 Light/Dark fallback
+# ------------------------------------------------------------------
+
+def _m3_i32(val):
+    v = int(val) & 0xFFFFFFFF
+    return v - 0x100000000 if v >= 0x80000000 else v
+
+
+def _m3_with_alpha(color_int, alpha_byte):
+    return _m3_i32(((int(alpha_byte) & 0xFF) << 24) | (int(color_int) & 0x00FFFFFF))
+
+
+def _m3_blend(c1, c2, ratio):
+    c1 = int(c1) & 0xFFFFFFFF
+    c2 = int(c2) & 0xFFFFFFFF
+    inv = 1.0 - float(ratio)
+    r1, g1, b1 = (c1 >> 16) & 0xFF, (c1 >> 8) & 0xFF, c1 & 0xFF
+    r2, g2, b2 = (c2 >> 16) & 0xFF, (c2 >> 8) & 0xFF, c2 & 0xFF
+    r = max(0, min(255, int(r1 * inv + r2 * ratio)))
+    g = max(0, min(255, int(g1 * inv + g2 * ratio)))
+    b = max(0, min(255, int(b1 * inv + b2 * ratio)))
+    return _m3_i32(0xFF000000 | (r << 16) | (g << 8) | b)
+
+
+class _M3Palette:
+    @staticmethod
+    def _sys_color(ctx, name, fallback):
+        try:
+            Build = jclass("android.os.Build")
+            if ctx is not None and int(Build.VERSION.SDK_INT) >= 31:
+                res_id = int(ctx.getResources().getIdentifier(name, "color", "android"))
+                if res_id != 0:
+                    return _m3_i32(ctx.getColor(res_id))
+        except Exception:
+            pass
+        return _m3_i32(fallback)
+
+    @classmethod
+    def resolve(cls, ctx=None):
+        is_dark = False
+        try:
+            is_dark = bool(Theme.isCurrentThemeDark())
+        except Exception:
+            pass
+        return cls(ctx, is_dark)
+
+    def __init__(self, ctx, is_dark):
+        self.dark = bool(is_dark)
+        if self.dark:
+            n900 = self._sys_color(ctx, "system_neutral1_900", 0xFF191C20)
+            n800 = self._sys_color(ctx, "system_neutral1_800", 0xFF2E3135)
+            n1000 = self._sys_color(ctx, "system_neutral1_1000", 0xFF0C0E12)
+            n100 = self._sys_color(ctx, "system_neutral1_100", 0xFFE2E2E9)
+            nv200 = self._sys_color(ctx, "system_neutral2_200", 0xFFC4C6D0)
+            nv400 = self._sys_color(ctx, "system_neutral2_400", 0xFF8E9099)
+            nv700 = self._sys_color(ctx, "system_neutral2_700", 0xFF44474F)
+
+            self.surface = _m3_blend(n900, n1000, 0.55)
+            self.surfaceContainerLow = _m3_blend(n900, n1000, 0.25)
+            self.surfaceContainer = n900
+            self.surfaceContainerHigh = _m3_blend(n900, n800, 0.45)
+            self.surfaceContainerHighest = _m3_blend(n900, n800, 0.85)
+
+            self.primary = self._sys_color(ctx, "system_accent1_200", 0xFFB0C6FF)
+            self.onPrimary = self._sys_color(ctx, "system_accent1_800", 0xFF002D6E)
+            self.primaryContainer = self._sys_color(ctx, "system_accent1_700", 0xFF28437F)
+            self.onPrimaryContainer = self._sys_color(ctx, "system_accent1_100", 0xFFD9E2FF)
+
+            self.secondaryContainer = self._sys_color(ctx, "system_accent2_700", 0xFF3E4759)
+            self.onSecondaryContainer = self._sys_color(ctx, "system_accent2_100", 0xFFDAE2F9)
+
+            self.onSurface = n100
+            self.onSurfaceVariant = nv200
+            self.outline = nv400
+            self.outlineVariant = nv700
+
+            self.errorFg = _m3_i32(0xFFFF8982)
+            self.errorBg = _m3_i32(0x33EF4444)
+        else:
+            n10 = self._sys_color(ctx, "system_neutral1_10", 0xFFFBFBFF)
+            n50 = self._sys_color(ctx, "system_neutral1_50", 0xFFF0F1F8)
+            n100 = self._sys_color(ctx, "system_neutral1_100", 0xFFE3E5EE)
+            n900 = self._sys_color(ctx, "system_neutral1_900", 0xFF1A1B20)
+            nv700 = self._sys_color(ctx, "system_neutral2_700", 0xFF45464F)
+            nv500 = self._sys_color(ctx, "system_neutral2_500", 0xFF757780)
+            nv200 = self._sys_color(ctx, "system_neutral2_200", 0xFFC5C6D0)
+
+            self.surface = _m3_blend(n10, n50, 0.25)
+            self.surfaceContainerLow = _m3_blend(n10, n50, 0.55)
+            self.surfaceContainer = n50
+            self.surfaceContainerHigh = _m3_blend(n50, n100, 0.50)
+            self.surfaceContainerHighest = n100
+
+            self.primary = self._sys_color(ctx, "system_accent1_600", 0xFF3E5AA9)
+            self.onPrimary = _m3_i32(0xFFFFFFFF)
+            self.primaryContainer = self._sys_color(ctx, "system_accent1_100", 0xFFD9E2FF)
+            self.onPrimaryContainer = self._sys_color(ctx, "system_accent1_900", 0xFF001945)
+
+            self.secondaryContainer = self._sys_color(ctx, "system_accent2_100", 0xFFDAE2F9)
+            self.onSecondaryContainer = self._sys_color(ctx, "system_accent2_900", 0xFF131C2B)
+
+            self.onSurface = n900
+            self.onSurfaceVariant = nv700
+            self.outline = nv500
+            self.outlineVariant = nv200
+
+            self.errorFg = _m3_i32(0xFFB3261E)
+            self.errorBg = _m3_i32(0x22DC2626)
+
+        self.rippleOnSurface = _m3_with_alpha(self.onSurface, 0x1A)
+        self.rippleOnPrimary = _m3_with_alpha(self.onPrimary, 0x26)
+        self.rippleOnContainer = _m3_with_alpha(self.onPrimaryContainer, 0x1F)
+
+
+def _m3_shape(bg_color, top_dp, bot_dp=None, stroke_color=0):
+    if bot_dp is None:
+        bot_dp = top_dp
+    GradientDrawable = jclass("android.graphics.drawable.GradientDrawable")
+    t_r = float(AndroidUtilities.dp(float(top_dp)))
+    b_r = float(AndroidUtilities.dp(float(bot_dp)))
+    gd = GradientDrawable()
+    gd.setColor(_m3_i32(bg_color))
+    gd.setCornerRadii([t_r, t_r, t_r, t_r, b_r, b_r, b_r, b_r])
+    if stroke_color:
+        gd.setStroke(AndroidUtilities.dp(1), _m3_i32(stroke_color))
+    return gd
+
+
+def _m3_ripple(bg_color, ripple_color, top_dp, bot_dp=None, stroke_color=0):
+    if bot_dp is None:
+        bot_dp = top_dp
+    try:
+        RippleDrawable = jclass("android.graphics.drawable.RippleDrawable")
+        ColorStateList = jclass("android.content.res.ColorStateList")
+        content = _m3_shape(bg_color, top_dp, bot_dp, stroke_color)
+        mask = _m3_shape(0xFFFFFFFF, top_dp, bot_dp, 0)
+        return RippleDrawable(ColorStateList.valueOf(_m3_i32(ripple_color)), content, mask)
+    except Exception:
+        return _m3_shape(bg_color, top_dp, bot_dp, stroke_color)
+
+
+def _m3_haptic(view):
+    try:
+        if view is not None:
+            HFC = jclass("android.view.HapticFeedbackConstants")
+            view.performHapticFeedback(HFC.KEYBOARD_TAP)
+    except Exception:
+        pass
+
+
+def _m3_nav_bottom():
+    try:
+        return int(AndroidUtilities.navigationBarHeight)
+    except Exception:
+        return 0
+
+
+def _m3_status_top():
+    try:
+        return int(AndroidUtilities.statusBarHeight)
+    except Exception:
+        return 0
+
+
+def _m3_style_input(edit_text, pal):
+    try:
+        edit_text.setTextColor(pal.onSurface)
+        edit_text.setHintTextColor(pal.onSurfaceVariant)
+        edit_text.setBackground(_m3_shape(pal.surfaceContainerHigh, 12, 12, pal.outlineVariant))
+        edit_text.setPadding(
+            AndroidUtilities.dp(14),
+            AndroidUtilities.dp(12),
+            AndroidUtilities.dp(14),
+            AndroidUtilities.dp(12),
+        )
+    except Exception:
+        pass
+
+
+def _m3_capsule_btn(ctx, label, bg_color, fg_color, ripple_color,
+                    stroke_color=0, pad_h=18, pad_v=10, text_size=14.0, bold=True):
+    from android.widget import TextView
+    from android.view import Gravity
+    btn = TextView(ctx)
+    btn.setText(label)
+    try:
+        btn.setAllCaps(False)
+    except Exception:
+        pass
+    btn.setTextSize(float(text_size))
+    btn.setTextColor(_m3_i32(fg_color))
+    if bold:
+        btn.setTypeface(AndroidUtilities.bold())
+    btn.setGravity(Gravity.CENTER)
+    btn.setPadding(
+        AndroidUtilities.dp(pad_h), AndroidUtilities.dp(pad_v),
+        AndroidUtilities.dp(pad_h), AndroidUtilities.dp(pad_v),
+    )
+    btn.setBackground(_m3_ripple(bg_color, ripple_color, 999, 999, stroke_color))
+    btn.setClickable(True)
+    btn.setFocusable(True)
+    return btn
+
+
+def _m3_build_dialog(activity, card_view):
+    from android.app import Dialog
+    from android.view import Gravity, Window, WindowManager
+    from android.graphics.drawable import ColorDrawable
+    from android.widget import FrameLayout
+
+    dlg = Dialog(activity)
+    try:
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+    except Exception:
+        pass
+
+    wrapper = FrameLayout(activity)
+    m = AndroidUtilities.dp(16)
+    wrapper.setPadding(m, m, m, m)
+    lp_card = FrameLayout.LayoutParams(-1, -2)
+    lp_card.gravity = Gravity.CENTER
+    wrapper.addView(card_view, lp_card)
+    dlg.setContentView(wrapper)
+
+    try:
+        w = dlg.getWindow()
+        if w is not None:
+            w.setBackgroundDrawable(ColorDrawable(0))
+            wlp = w.getAttributes()
+            wlp.width = WindowManager.LayoutParams.MATCH_PARENT
+            wlp.height = WindowManager.LayoutParams.WRAP_CONTENT
+            wlp.gravity = Gravity.CENTER
+            w.setAttributes(wlp)
+            try:
+                w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return dlg
 
 
 def _make_wrapped_click_listener(plugin, container, original):
@@ -1018,49 +1263,109 @@ class FastAnswers(BasePlugin):
                 BulletinHelper.show_error(self._tr("Не удалось получить активность.",
                                                    "Could not get the activity."))
                 return
-            from android.widget import ScrollView, TextView
+            from android.widget import LinearLayout, ScrollView, TextView
+            from android.view import Gravity
+
+            pal = _M3Palette.resolve(activity)
+            dp = AndroidUtilities.dp
+
+            card = LinearLayout(activity)
+            card.setOrientation(LinearLayout.VERTICAL)
+            card.setBackground(_m3_shape(pal.surfaceContainer, 28, 28, pal.outlineVariant))
+            card.setPadding(dp(22), dp(22), dp(22), dp(18))
+
+            title = TextView(activity)
+            title.setText(self._tr("Как работает", "How it works"))
+            title.setTextSize(20.0)
+            title.setTypeface(AndroidUtilities.bold())
+            title.setTextColor(pal.onSurface)
+            lp_title = LinearLayout.LayoutParams(-1, -2)
+            lp_title.bottomMargin = dp(14)
+            card.addView(title, lp_title)
+
             scr = ScrollView(activity)
-            tv = TextView(activity)
-            tv.setText(self._tr(
-                "Начните писать сообщение в чате — как только введён минимум символов "
-                "(указывается в настройках, по умолчанию: 2), над клавиатурой появится "
-                "панель с быстрыми ответами, если по введённому тексту был найден быстрый "
-                "ответ.\n\n"
-                "По умолчанию ищется совпадение с ключевыми словами. Если включить "
-                "«Поиск по тексту ответа», ответы будут находиться и по любому фрагменту "
-                "их текста, а не только по ключевым словам.\n\n"
-                "Ключевые слова можно не заполнять — такой ответ можно будет найти по "
-                "тексту, если включён «Поиск по тексту ответа». Ключи без ограничений по "
-                "длине, но короче установленного минимума никогда не сработают — плагин "
-                "предупредит об этом при сохранении.\n\n"
-                "Тап по ответу вставит его в поле ввода со всеми стилями: жирный, курсив, "
-                "моноширинный, зачёркнутый, подчёркнутый, спойлер и цитата. Кнопка "
-                "«Изменить в редакторе» открывает редактор, в котором можно оформить текст "
-                "перед сохранением.",
-                "Start typing a message in a chat — once the minimum number of characters "
-                "is entered (set in the settings, 2 by default), a panel with quick answers "
-                "appears above the keyboard if a quick answer was found for the typed text.\n\n"
-                "By default, matches are searched against keywords. If «Search answer text» "
-                "is enabled, answers are also found by any fragment of their text, not just "
-                "keywords.\n\n"
-                "Keywords are optional — such an answer can be found by text if «Search "
-                "answer text» is enabled. Keywords have no length limit, but those shorter "
-                "than the configured minimum will never match — the plugin warns about them "
-                "on save.\n\n"
-                "Tap an answer to insert it into the input field with all its styles: bold, "
-                "italic, monospace, strikethrough, underline, spoiler and quote. The «Edit "
-                "in editor» button opens an editor where you can style the text before saving."))
-            tv.setTextSize(15)
-            tv.setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
-            tv.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(16),
-                          AndroidUtilities.dp(20), AndroidUtilities.dp(16))
-            tv.setTextIsSelectable(True)
-            scr.addView(tv)
-            bld = AlertDialogBuilder(activity)
-            bld.set_title(self._tr("Как работает", "How it works"))
-            bld.set_view(scr)
-            bld.set_positive_button(self._tr("Понятно", "Got it"), lambda b, w: b.dismiss())
-            bld.show()
+            body = LinearLayout(activity)
+            body.setOrientation(LinearLayout.VERTICAL)
+            scr.addView(body)
+
+            paragraphs = [
+                self._tr(
+                    "Начните писать сообщение в чате — как только введён минимум символов "
+                    "(указывается в настройках, по умолчанию: 2), над клавиатурой появится "
+                    "панель с быстрыми ответами, если по введённому тексту был найден быстрый "
+                    "ответ.",
+                    "Start typing a message in a chat — once the minimum number of characters "
+                    "is entered (set in the settings, 2 by default), a panel with quick answers "
+                    "appears above the keyboard if a quick answer was found for the typed text.",
+                ),
+                self._tr(
+                    "По умолчанию ищется совпадение с ключевыми словами. Если включить "
+                    "«Поиск по тексту ответа», ответы будут находиться и по любому фрагменту "
+                    "их текста, а не только по ключевым словам.",
+                    "By default, matches are searched against keywords. If «Search answer text» "
+                    "is enabled, answers are also found by any fragment of their text, not just "
+                    "keywords.",
+                ),
+                self._tr(
+                    "Ключевые слова можно не заполнять — такой ответ можно будет найти по "
+                    "тексту, если включён «Поиск по тексту ответа». Ключи без ограничений по "
+                    "длине, но короче установленного минимума никогда не сработают — плагин "
+                    "предупредит об этом при сохранении.",
+                    "Keywords are optional — such an answer can be found by text if «Search "
+                    "answer text» is enabled. Keywords have no length limit, but those shorter "
+                    "than the configured minimum will never match — the plugin warns about them "
+                    "on save.",
+                ),
+                self._tr(
+                    "Тап по ответу вставит его в поле ввода со всеми стилями: жирный, курсив, "
+                    "моноширинный, зачёркнутый, подчёркнутый, спойлер и цитата. Кнопка "
+                    "«Изменить в редакторе» открывает редактор, в котором можно оформить текст "
+                    "перед сохранением.",
+                    "Tap an answer to insert it into the input field with all its styles: bold, "
+                    "italic, monospace, strikethrough, underline, spoiler and quote. The «Edit "
+                    "in editor» button opens an editor where you can style the text before saving.",
+                ),
+            ]
+
+            for idx, para in enumerate(paragraphs):
+                tv = TextView(activity)
+                tv.setText(para)
+                tv.setTextSize(14.5)
+                tv.setTextColor(pal.onSurface)
+                tv.setLineSpacing(float(dp(3)), 1.0)
+                tv.setTextIsSelectable(True)
+                tv.setBackground(_m3_shape(pal.surfaceContainerLow, 20, 20))
+                tv.setPadding(dp(14), dp(12), dp(14), dp(12))
+                lp_p = LinearLayout.LayoutParams(-1, -2)
+                if idx < len(paragraphs) - 1:
+                    lp_p.bottomMargin = dp(10)
+                body.addView(tv, lp_p)
+
+            lp_scr = LinearLayout.LayoutParams(-1, 0, 1.0)
+            card.addView(scr, lp_scr)
+
+            btn_row = LinearLayout(activity)
+            btn_row.setOrientation(LinearLayout.HORIZONTAL)
+            btn_row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL)
+            lp_row = LinearLayout.LayoutParams(-1, -2)
+            lp_row.topMargin = dp(16)
+            card.addView(btn_row, lp_row)
+
+            dlg = _m3_build_dialog(activity, card)
+            ok_btn = _m3_capsule_btn(
+                activity,
+                self._tr("Понятно", "Got it"),
+                pal.primary,
+                pal.onPrimary,
+                pal.rippleOnPrimary,
+                pad_h=22,
+                pad_v=11,
+                text_size=14.0,
+                bold=True,
+            )
+            ok_btn.setOnClickListener(OnClickListener(lambda v: (_m3_haptic(v), dlg.dismiss())))
+            btn_row.addView(ok_btn)
+            dlg.show()
         except Exception as e:
             self.log("fast_answers: how works error: " + repr(e))
             try:
@@ -1086,22 +1391,39 @@ class FastAnswers(BasePlugin):
                 entry = self._entries[index]
 
             from android.widget import EditText, LinearLayout, ScrollView, TextView
-            from android.graphics.drawable import GradientDrawable
+            from android.view import Gravity, View
+
+            pal = _M3Palette.resolve(activity)
+            dp = AndroidUtilities.dp
+
+            card = LinearLayout(activity)
+            card.setOrientation(LinearLayout.VERTICAL)
+            card.setBackground(_m3_shape(pal.surfaceContainer, 28, 28, pal.outlineVariant))
+            card.setPadding(dp(22), dp(22), dp(22), dp(18))
+
+            title = TextView(activity)
+            title.setText(self._tr("Добавить ответ", "Add answer") if entry is None
+                          else self._tr("Изменить ответ", "Edit answer"))
+            title.setTextSize(20.0)
+            title.setTypeface(AndroidUtilities.bold())
+            title.setTextColor(pal.onSurface)
+            lp_title = LinearLayout.LayoutParams(-1, -2)
+            lp_title.bottomMargin = dp(14)
+            card.addView(title, lp_title)
 
             scr = ScrollView(activity)
             lay = LinearLayout(activity)
             lay.setOrientation(LinearLayout.VERTICAL)
-            pad = AndroidUtilities.dp(20)
-            lay.setPadding(pad, pad // 2, pad, pad // 4)
             scr.addView(lay)
+            card.addView(scr, LinearLayout.LayoutParams(-1, 0, 1.0))
 
             def add_label(text):
                 lbl = TextView(activity)
                 lbl.setText(text)
-                lbl.setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
-                lbl.setTextSize(14)
+                lbl.setTextColor(pal.primary)
+                lbl.setTextSize(12.0)
                 lbl.setTypeface(AndroidUtilities.bold())
-                lbl.setPadding(0, AndroidUtilities.dp(10), 0, AndroidUtilities.dp(4))
+                lbl.setPadding(dp(2), dp(6), 0, dp(6))
                 lay.addView(lbl)
 
             def add_input(hint, text, multiline):
@@ -1112,19 +1434,9 @@ class FastAnswers(BasePlugin):
                     field.setMaxLines(6)
                 if text:
                     field.setText(text)
-                field.setTextSize(15)
-                field.setTextColor(Theme.getColor(Theme.key_chat_messagePanelText))
-                field.setHintTextColor(Theme.getColor(Theme.key_chat_messagePanelHint))
-                bg = GradientDrawable()
-                bg.setColor(Theme.getColor(Theme.key_chat_messagePanelBackground))
-                bg.setCornerRadius(AndroidUtilities.dp(14))
-                bg.setStroke(AndroidUtilities.dp(1), Theme.getColor(Theme.key_chat_messagePanelShadow))
-                field.setBackground(bg)
-                field.setPadding(
-                    AndroidUtilities.dp(16), AndroidUtilities.dp(12),
-                    AndroidUtilities.dp(16), AndroidUtilities.dp(12)
-                )
-                lay.addView(field)
+                field.setTextSize(15.0)
+                _m3_style_input(field, pal)
+                lay.addView(field, LinearLayout.LayoutParams(-1, -2))
                 return field
 
             add_label(self._tr("ТЕКСТ ОТВЕТА", "ANSWER TEXT"))
@@ -1132,17 +1444,27 @@ class FastAnswers(BasePlugin):
 
             format_row = LinearLayout(activity)
             format_row.setOrientation(LinearLayout.HORIZONTAL)
-            lay.addView(format_row)
-            fmt_btn = TextView(activity)
-            fmt_btn.setText(self._tr("Изменить в редакторе", "Edit in editor"))
-            fmt_btn.setTextSize(15)
-            fmt_btn.setTextColor(self._accent_color())
-            fmt_btn.setTypeface(AndroidUtilities.bold())
-            fmt_btn.setPadding(AndroidUtilities.dp(0), AndroidUtilities.dp(8),
-                               AndroidUtilities.dp(8), AndroidUtilities.dp(8))
+            format_row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL)
+            lp_frow = LinearLayout.LayoutParams(-1, -2)
+            lp_frow.topMargin = dp(10)
+            lp_frow.bottomMargin = dp(12)
+            lay.addView(format_row, lp_frow)
+
+            fmt_btn = _m3_capsule_btn(
+                activity,
+                self._tr("Изменить в редакторе", "Edit in editor"),
+                pal.secondaryContainer,
+                pal.onSecondaryContainer,
+                pal.rippleOnContainer,
+                pad_h=16,
+                pad_v=9,
+                text_size=13.5,
+                bold=True,
+            )
             format_row.addView(fmt_btn)
             try:
-                fmt_btn.setOnClickListener(OnClickListener(lambda v: me._open_format_editor(activity, answer_field)))
+                fmt_btn.setOnClickListener(OnClickListener(
+                    lambda v: (_m3_haptic(v), me._open_format_editor(activity, answer_field))))
             except Exception as e:
                 me.log("fast_answers: format button error: " + repr(e))
 
@@ -1158,17 +1480,67 @@ class FastAnswers(BasePlugin):
                                           "comma-separated, can be left empty"),
                                  kw_text, False)
 
-            bld = AlertDialogBuilder(activity)
-            bld.set_title(self._tr("Добавить ответ", "Add answer") if entry is None
-                          else self._tr("Изменить ответ", "Edit answer"))
-            bld.set_view(scr)
-            bld.set_negative_button(self._tr("Отмена", "Cancel"), lambda b, w: b.dismiss())
-            bld.set_positive_button(self._tr("Сохранить", "Save"),
-                                    lambda b, w: me._apply_entry(index, answer_field, kw_field, b))
+            btn_row = LinearLayout(activity)
+            btn_row.setOrientation(LinearLayout.HORIZONTAL)
+            btn_row.setGravity(Gravity.CENTER_VERTICAL)
+            lp_brow = LinearLayout.LayoutParams(-1, -2)
+            lp_brow.topMargin = dp(18)
+            card.addView(btn_row, lp_brow)
+
+            dlg = _m3_build_dialog(activity, card)
+
             if entry is not None:
-                bld.set_neutral_button(self._tr("Удалить", "Delete"),
-                                       lambda b, w: me._delete_entry(index, b))
-            bld.show()
+                del_btn = _m3_capsule_btn(
+                    activity,
+                    self._tr("Удалить", "Delete"),
+                    pal.errorBg,
+                    pal.errorFg,
+                    _m3_with_alpha(pal.errorFg, 0x26),
+                    pad_h=14,
+                    pad_v=10,
+                    text_size=14.0,
+                    bold=True,
+                )
+                del_btn.setOnClickListener(OnClickListener(
+                    lambda v: (_m3_haptic(v), me._delete_entry(index, dlg))))
+                btn_row.addView(del_btn)
+
+            spacer = View(activity)
+            btn_row.addView(spacer, LinearLayout.LayoutParams(0, 1, 1.0))
+
+            cancel_btn = _m3_capsule_btn(
+                activity,
+                self._tr("Отмена", "Cancel"),
+                pal.surfaceContainerHigh,
+                pal.onSurfaceVariant,
+                pal.rippleOnSurface,
+                pad_h=16,
+                pad_v=10,
+                text_size=14.0,
+                bold=True,
+            )
+            lp_cancel = LinearLayout.LayoutParams(-2, -2)
+            lp_cancel.rightMargin = dp(8)
+            cancel_btn.setOnClickListener(OnClickListener(
+                lambda v: (_m3_haptic(v), dlg.dismiss())))
+            btn_row.addView(cancel_btn, lp_cancel)
+
+            save_btn = _m3_capsule_btn(
+                activity,
+                self._tr("Сохранить", "Save"),
+                pal.primary,
+                pal.onPrimary,
+                pal.rippleOnPrimary,
+                pad_h=20,
+                pad_v=10,
+                text_size=14.0,
+                bold=True,
+            )
+            save_btn.setOnClickListener(OnClickListener(
+                lambda v: (_m3_haptic(v), me._apply_entry(index, answer_field, kw_field, dlg))))
+            btn_row.addView(save_btn)
+
+            dlg.show()
         except Exception as e:
             me.log("fast_answers: dialog build error: " + repr(e))
             try:
@@ -1323,17 +1695,12 @@ class FastAnswers(BasePlugin):
         me = self
         try:
             from android.app import Dialog
-            from android.view import Gravity, WindowManager
-            from android.graphics.drawable import ColorDrawable, GradientDrawable
+            from android.view import Gravity, Window, WindowManager
+            from android.graphics.drawable import ColorDrawable
             from android.widget import EditText, LinearLayout, TextView
 
-            accent = self._accent_color()
-            inactive = Theme.getColor(Theme.key_dialogTextBlack)
-            hint = Theme.getColor(Theme.key_dialogTextHint)
-            try:
-                bg_color = Theme.getColor(Theme.key_dialogBackground)
-            except Exception:
-                bg_color = 0xFFFFFF
+            pal = _M3Palette.resolve(activity)
+            dp = AndroidUtilities.dp
 
             src_editable = answer_field.getText()
             src_text = str(src_editable)
@@ -1341,45 +1708,31 @@ class FastAnswers(BasePlugin):
 
             root = LinearLayout(activity)
             root.setOrientation(LinearLayout.VERTICAL)
-            root.setBackgroundColor(bg_color)
-            root.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(12),
-                            AndroidUtilities.dp(20), AndroidUtilities.dp(12))
+            root.setBackgroundColor(pal.surface)
+            top_pad = max(dp(16), _m3_status_top() + dp(10))
+            bot_pad = max(dp(14), _m3_nav_bottom() + dp(10))
+            root.setPadding(dp(18), top_pad, dp(18), bot_pad)
 
             header = LinearLayout(activity)
             header.setOrientation(LinearLayout.HORIZONTAL)
-            header.setGravity(16)
-            root.addView(header)
+            header.setGravity(Gravity.CENTER_VERTICAL)
+            lp_hdr = LinearLayout.LayoutParams(-1, -2)
+            lp_hdr.bottomMargin = dp(14)
+            root.addView(header, lp_hdr)
+
             title = TextView(activity)
             title.setText(self._tr("Редактор ответа", "Answer editor"))
-            title.setTextSize(17)
-            title.setTextColor(inactive)
+            title.setTextSize(22.0)
+            title.setTextColor(pal.onSurface)
             title.setTypeface(AndroidUtilities.bold())
             header.addView(title, LinearLayout.LayoutParams(0, -2, 1.0))
 
-            panel_bg = 0x14000000
-            icon_color = accent
-            sel_color = 0x19000000
-            try:
-                panel_bg = Theme.getColor(Theme.key_chat_messagePanelBackground)
-            except Exception:
-                pass
-            try:
-                icon_color = Theme.getColor(Theme.key_chat_messagePanelIcons)
-            except Exception:
-                pass
-            try:
-                sel_color = Theme.getColor(Theme.key_listSelector)
-            except Exception:
-                pass
-
             fmt_col = LinearLayout(activity)
             fmt_col.setOrientation(LinearLayout.VERTICAL)
-            gd = GradientDrawable()
-            gd.setColor(panel_bg)
-            gd.setCornerRadius(AndroidUtilities.dp(14))
-            fmt_col.setBackground(gd)
+            fmt_col.setBackground(_m3_shape(pal.surfaceContainerLow, 20, 20, pal.outlineVariant))
+            fmt_col.setPadding(dp(10), dp(10), dp(10), dp(10))
             fmt_lp = LinearLayout.LayoutParams(-1, -2)
-            fmt_lp.bottomMargin = AndroidUtilities.dp(12)
+            fmt_lp.bottomMargin = dp(12)
             root.addView(fmt_col, fmt_lp)
 
             buttons = []
@@ -1393,20 +1746,44 @@ class FastAnswers(BasePlugin):
                         on = (flags_state == 0 and not quote_state)
                     else:
                         on = bool(flags_state & flag)
-                    btn.setTextColor(accent if on else icon_color)
+                    if flag == "regular":
+                        if on:
+                            btn.setBackground(_m3_ripple(pal.secondaryContainer, pal.rippleOnContainer, 999, 999))
+                            btn.setTextColor(pal.onSecondaryContainer)
+                            btn.setTypeface(AndroidUtilities.bold())
+                        else:
+                            btn.setBackground(_m3_ripple(pal.surfaceContainerHigh, pal.rippleOnSurface, 999, 999, pal.outlineVariant))
+                            btn.setTextColor(pal.onSurfaceVariant)
+                            btn.setTypeface(None)
+                    elif on:
+                        btn.setBackground(_m3_ripple(pal.primaryContainer, pal.rippleOnContainer, 999, 999, pal.primary))
+                        btn.setTextColor(pal.onPrimaryContainer)
+                        btn.setTypeface(AndroidUtilities.bold())
+                    else:
+                        btn.setBackground(_m3_ripple(pal.surfaceContainerHigh, pal.rippleOnSurface, 999, 999, pal.outlineVariant))
+                        btn.setTextColor(pal.onSurfaceVariant)
+                        btn.setTypeface(None)
 
             def make_fmt_btn(label, flag):
-                btn = TextView(activity)
-                btn.setText(label)
-                btn.setTextSize(14)
-                btn.setGravity(16 | 3)
-                btn.setPadding(AndroidUtilities.dp(12), 0, 0, 0)
-                btn.setTextColor(icon_color)
-                btn.setBackground(Theme.createSelectorDrawable(sel_color, 1))
+                btn = _m3_capsule_btn(
+                    activity,
+                    label,
+                    pal.surfaceContainerHigh,
+                    pal.onSurfaceVariant,
+                    pal.rippleOnSurface,
+                    stroke_color=pal.outlineVariant,
+                    pad_h=12,
+                    pad_v=8,
+                    text_size=13.5,
+                    bold=False,
+                )
                 btn.setOnClickListener(OnClickListener(
                     lambda v, fl=flag: (
+                        _m3_haptic(v),
                         me._clear_selection_format(editor_field) if fl == "regular"
-                        else me._toggle_format(editor_field, fl), refresh())))
+                        else me._toggle_format(editor_field, fl),
+                        refresh(),
+                    )))
                 buttons.append((flag, btn))
                 return btn
 
@@ -1423,29 +1800,27 @@ class FastAnswers(BasePlugin):
             for i in range(0, len(fmt_items), 2):
                 row = LinearLayout(activity)
                 row.setOrientation(LinearLayout.HORIZONTAL)
-                row.setGravity(16)
-                fmt_col.addView(row, LinearLayout.LayoutParams(-1, AndroidUtilities.dp(38)))
+                row.setGravity(Gravity.CENTER_VERTICAL)
+                lp_r = LinearLayout.LayoutParams(-1, -2)
+                if i + 2 < len(fmt_items):
+                    lp_r.bottomMargin = dp(6)
+                fmt_col.addView(row, lp_r)
                 btn1 = make_fmt_btn(fmt_items[i][0], fmt_items[i][1])
-                row.addView(btn1, LinearLayout.LayoutParams(0, -1, 1.0))
+                lp1 = LinearLayout.LayoutParams(0, dp(38), 1.0)
+                if i + 1 < len(fmt_items):
+                    lp1.rightMargin = dp(6)
+                row.addView(btn1, lp1)
                 if i + 1 < len(fmt_items):
                     btn2 = make_fmt_btn(fmt_items[i + 1][0], fmt_items[i + 1][1])
-                    row.addView(btn2, LinearLayout.LayoutParams(0, -1, 1.0))
+                    row.addView(btn2, LinearLayout.LayoutParams(0, dp(38), 1.0))
 
             editor_field = EditText(activity)
             editor_field.setSingleLine(False)
             editor_field.setMaxLines(14)
             editor_field.setGravity(51)
-            editor_field.setTextSize(16)
-            editor_field.setTextColor(inactive)
+            editor_field.setTextSize(16.0)
             editor_field.setHint(self._tr("Текст ответа…", "Answer text…"))
-            editor_field.setHintTextColor(hint)
-            bg = GradientDrawable()
-            bg.setColor(Theme.getColor(Theme.key_chat_messagePanelBackground))
-            bg.setCornerRadius(AndroidUtilities.dp(14))
-            bg.setStroke(AndroidUtilities.dp(1), Theme.getColor(Theme.key_chat_messagePanelShadow))
-            editor_field.setBackground(bg)
-            editor_field.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(12),
-                                    AndroidUtilities.dp(16), AndroidUtilities.dp(12))
+            _m3_style_input(editor_field, pal)
             editor_field.setText(src_text)
             if src_runs or src_quotes:
                 self._apply_runs(editor_field.getText(), src_runs, src_quotes)
@@ -1453,7 +1828,8 @@ class FastAnswers(BasePlugin):
 
             btn_row = LinearLayout(activity)
             btn_row.setOrientation(LinearLayout.HORIZONTAL)
-            btn_row.setPadding(0, AndroidUtilities.dp(12), 0, 0)
+            btn_row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL)
+            btn_row.setPadding(0, dp(14), 0, 0)
             root.addView(btn_row)
 
             editor_sheet = [None]
@@ -1478,27 +1854,43 @@ class FastAnswers(BasePlugin):
                 except Exception:
                     pass
 
-            cancel_btn = TextView(activity)
-            cancel_btn.setText(self._tr("Отмена", "Cancel"))
-            cancel_btn.setTextSize(15)
-            cancel_btn.setTextColor(hint)
-            cancel_btn.setPadding(0, AndroidUtilities.dp(12), 0, AndroidUtilities.dp(12))
-            btn_row.addView(cancel_btn, LinearLayout.LayoutParams(0, -2, 1.0))
-            cancel_btn.setOnClickListener(OnClickListener(lambda v: on_cancel()))
+            cancel_btn = _m3_capsule_btn(
+                activity,
+                self._tr("Отмена", "Cancel"),
+                pal.surfaceContainerHigh,
+                pal.onSurfaceVariant,
+                pal.rippleOnSurface,
+                pad_h=18,
+                pad_v=11,
+                text_size=14.0,
+                bold=True,
+            )
+            lp_cancel = LinearLayout.LayoutParams(-2, -2)
+            lp_cancel.rightMargin = dp(10)
+            cancel_btn.setOnClickListener(OnClickListener(lambda v: (_m3_haptic(v), on_cancel())))
+            btn_row.addView(cancel_btn, lp_cancel)
 
-            save_btn = TextView(activity)
-            save_btn.setText(self._tr("Сохранить", "Save"))
-            save_btn.setTextSize(15)
-            save_btn.setTextColor(accent)
-            save_btn.setTypeface(AndroidUtilities.bold())
-            save_btn.setGravity(5)
-            save_btn.setPadding(0, AndroidUtilities.dp(12), 0, AndroidUtilities.dp(12))
-            btn_row.addView(save_btn, LinearLayout.LayoutParams(0, -2, 1.0))
-            save_btn.setOnClickListener(OnClickListener(lambda v: on_done()))
+            save_btn = _m3_capsule_btn(
+                activity,
+                self._tr("Сохранить", "Save"),
+                pal.primary,
+                pal.onPrimary,
+                pal.rippleOnPrimary,
+                pad_h=22,
+                pad_v=11,
+                text_size=14.0,
+                bold=True,
+            )
+            save_btn.setOnClickListener(OnClickListener(lambda v: (_m3_haptic(v), on_done())))
+            btn_row.addView(save_btn)
 
             refresh()
 
             sheet = Dialog(activity)
+            try:
+                sheet.requestWindowFeature(Window.FEATURE_NO_TITLE)
+            except Exception:
+                pass
             editor_sheet[0] = sheet
             sheet.setContentView(root)
             try:
@@ -1512,10 +1904,15 @@ class FastAnswers(BasePlugin):
                     w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 except Exception:
                     pass
+                try:
+                    w.setStatusBarColor(pal.surface)
+                    w.setNavigationBarColor(pal.surface)
+                except Exception:
+                    pass
             except Exception:
                 pass
             try:
-                sheet.getWindow().setBackgroundDrawable(ColorDrawable(0))
+                sheet.getWindow().setBackgroundDrawable(ColorDrawable(pal.surface))
             except Exception:
                 pass
             sheet.show()
