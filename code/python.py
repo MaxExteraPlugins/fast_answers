@@ -28,9 +28,9 @@ __description__ = ("Fast answers for chats: start typing a message and a panel w
                    "Быстрые ответы в чате: начните писать сообщение — над клавиатурой "
                    "появится панель с готовыми ответами.")
 __author__ = "@itNotMax - @MaxExteraPlugins"
-__version__ = "1.1.2"
+__version__ = "1.1.3"
 __icon__ = "MaxExteraPluginsStickers/28"
-__min_version__ = "12.10.6"
+__min_version__ = "13.1.1"
 __app_version__ = ">=12.1.1"
 __sdk_version__ = ">=1.4.3.3"
 
@@ -488,7 +488,6 @@ class _UpdateVisibilityHook(MethodHook):
 # MaxExteraPlugins Shared Author & Channel Subscription Module
 # ============================================================
 class AuthorChannelHelper:
-    CONFIG_URL = "https://raw.githubusercontent.com/MaxExteraPlugins/config/main/links.json"
     GLOBAL_PREFS_NAME = "max_extera_plugins_global"
     HINT_TAG = "mep_sub_hint_cell"
 
@@ -498,7 +497,8 @@ class AuthorChannelHelper:
         "header": {"ru": "MaxExteraPlugins", "en": "MaxExteraPlugins"},
         "buttons": [
             {"title": {"ru": "Канал автора", "en": "Author's Channel"}, "icon": "msg_channel", "url": "https://t.me/MaxExteraPlugins"},
-            {"title": {"ru": "Сообщить о баге", "en": "Report a bug"}, "icon": "msg_help", "url": "https://t.me/MaxExteraBot"}
+            {"title": {"ru": "Сообщить о баге", "en": "Report a bug"}, "icon": "msg_help", "url": "https://t.me/MaxExteraBot"},
+            {"title": {"ru": "Исходный код", "en": "Source code"}, "icon": "msg_link", "url": "https://github.com/MaxExteraPlugins/fast_answers"}
         ]
     }
 
@@ -519,7 +519,7 @@ class AuthorChannelHelper:
             lang = str(LocaleController.getInstance().getCurrentLocale().getLanguage() or "").lower()
             return lang in ("ru", "be", "uk", "kk")
         except Exception:
-            return True
+            return False
 
     @classmethod
     def tr(cls, key: str) -> str:
@@ -621,8 +621,8 @@ class AuthorChannelHelper:
         self._stopped = False
         self._not_sub_verified = False
         self._recheck_on_resume = False
-        self._load_remote_links_async()
         if not self._is_globally_dismissed() and not self._is_globally_subscribed():
+            self._ensure_channel_resolved_async()
             self._install_dialogs_hooks()
             self._check_initial_subscription_flow()
 
@@ -664,50 +664,17 @@ class AuthorChannelHelper:
         return True
 
     def _get_links(self) -> dict:
-        import json
-        raw = self._get_g_str("remote_links_cache", None)
-        if not raw:
-            raw = self.plugin.get_setting("remote_links_cache", None)
-        if raw:
-            try:
-                data = json.loads(str(raw))
-                if isinstance(data, dict):
-                    return data
-            except Exception:
-                pass
         return self.DEFAULT_LINKS
 
-    def _load_remote_links_async(self):
+    def _ensure_channel_resolved_async(self):
         def worker():
             try:
                 if self._stopped:
                     return
-                import time, urllib.request, json
-                now = int(time.time())
-                last_ts = self._get_g_long("remote_links_cache_ts", 0)
-                if not last_ts:
-                    last_ts = int(self.plugin.get_setting("remote_links_cache_ts", 0) or 0)
-                cached = self._get_g_str("remote_links_cache", None) or self.plugin.get_setting("remote_links_cache", None)
-                if now - last_ts < 21600 and cached:
-                    cid = self._get_g_long("resolved_channel_id", 0) or int(self.plugin.get_setting("resolved_channel_id", 0) or 0)
-                    if not cid:
-                        links = self._get_links()
-                        self._resolve_channel_in_telegram(links.get("channel_username", "MaxExteraPlugins"))
-                    return
-                req = urllib.request.Request(self.CONFIG_URL, headers={"User-Agent": "MaxExteraPlugins"})
-                with urllib.request.urlopen(req, timeout=4) as resp:
-                    if resp.status == 200 and not self._stopped:
-                        data = json.loads(resp.read().decode("utf-8"))
-                        if isinstance(data, dict):
-                            raw_str = json.dumps(data)
-                            self._set_g_str("remote_links_cache", raw_str)
-                            self._set_g_long("remote_links_cache_ts", now)
-                            try:
-                                self.plugin.set_setting("remote_links_cache", raw_str)
-                                self.plugin.set_setting("remote_links_cache_ts", now)
-                            except Exception:
-                                pass
-                            self._resolve_channel_in_telegram(data.get("channel_username", "MaxExteraPlugins"))
+                cid = self._get_g_long("resolved_channel_id", 0) or int(self.plugin.get_setting("resolved_channel_id", 0) or 0)
+                if not cid:
+                    links = self._get_links()
+                    self._resolve_channel_in_telegram(links.get("channel_username", "MaxExteraPlugins"))
             except Exception:
                 pass
         from client_utils import run_on_queue, EXTERNAL_NETWORK_QUEUE
@@ -2362,5 +2329,5 @@ class FastAnswers(BasePlugin):
         return self._answer_by_id.pop(res_id, None)
 
 # __DEX_BEGIN__
-# PLACEHOLDER
+_DEX_PAYLOAD = ""
 # __DEX_END__
