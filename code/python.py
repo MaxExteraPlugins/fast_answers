@@ -10,6 +10,28 @@ from java.lang import Boolean, Class, Object
 
 from org.telegram.tgnet import TLRPC
 from org.telegram.messenger import AndroidUtilities
+
+def _tl_cls_compat(*names):
+    from java import jclass as _jc
+    for _n in names:
+        try:
+            _c = _jc(_n)
+            if _c is not None:
+                return _c
+        except Exception:
+            pass
+    return None
+
+
+def _tl_new_compat(*names):
+    _c = _tl_cls_compat(*names)
+    if _c is None:
+        return None
+    try:
+        return _c()
+    except Exception:
+        return None
+
 from org.telegram.ui.ActionBar import Theme
 from org.telegram.ui.Components import TextStyleSpan, QuoteSpan
 
@@ -28,7 +50,7 @@ __description__ = ("Fast answers for chats: start typing a message and a panel w
                    "Быстрые ответы в чате: начните писать сообщение — над клавиатурой "
                    "появится панель с готовыми ответами.")
 __author__ = "@itNotMax - @MaxExteraPlugins"
-__version__ = "1.1.3"
+__version__ = "1.1.4"
 __icon__ = "MaxExteraPluginsStickers/28"
 __min_version__ = "13.1.1"
 __app_version__ = ">=12.1.1"
@@ -337,8 +359,11 @@ def _make_wrapped_click_listener(plugin, container, original):
                 if item is None:
                     self._call_original(view, position)
                     return
-                from org.telegram.tgnet import TLRPC
-                if isinstance(item, TLRPC.TL_botInlineResult):
+                _bir_classes = tuple(c for c in (
+                    _tl_cls_compat("org.telegram.tlgen.TLGen_BotInlineResult_botInlineResult"),
+                    _tl_cls_compat("org.telegram.tgnet.TLRPC$TL_botInlineResult"),
+                ) if c is not None)
+                if _bir_classes and isinstance(item, _bir_classes):
                     res_id = str(item.id) if item.id is not None else ""
                     if res_id.startswith(ID_PREFIX):
                         payload = plugin.pop_answer(res_id)
@@ -701,8 +726,9 @@ class AuthorChannelHelper:
     def _resolve_channel_in_telegram(self, username: str):
         try:
             from org.telegram.messenger import UserConfig, MessagesController
-            from org.telegram.tgnet import TLRPC, ConnectionsManager
+            from org.telegram.tgnet import ConnectionsManager
             from client_utils import RequestCallback
+            from java import jclass as _jclass
             clean_user = str(username or "").lstrip("@")
             if not clean_user:
                 return
@@ -710,7 +736,17 @@ class AuthorChannelHelper:
             mc = MessagesController.getInstance(acc)
             if not mc:
                 return
-            req = TLRPC.TL_contacts_resolveUsername()
+            req = None
+            for _cls_name in ("org.telegram.tlgen.TLMethod_contacts_resolveUsername", "org.telegram.tgnet.TLRPC$TL_contacts_resolveUsername"):
+                try:
+                    _c = _jclass(_cls_name)
+                    if _c is not None:
+                        req = _c()
+                        break
+                except Exception:
+                    pass
+            if req is None:
+                return
             req.username = clean_user
             helper_ref = self
             def _on_resolved(response, error):
@@ -2276,7 +2312,9 @@ class FastAnswers(BasePlugin):
         return out
 
     def inject_answers(self, answers, adapter):
-        fake_bot = TLRPC.TL_user()
+        fake_bot = _tl_new_compat("org.telegram.tlgen.TLGen_User_user", "org.telegram.tgnet.TLRPC$TL_user")
+        if fake_bot is None:
+            return
         fake_bot.id = 987654321
         fake_bot.username = "fast_answers"
         fake_bot.first_name = "Fast Answers"
@@ -2288,12 +2326,16 @@ class FastAnswers(BasePlugin):
             self._seq += 1
             res_id = ID_PREFIX + str(self._seq)
             self._answer_by_id[res_id] = payload
-            res = TLRPC.TL_botInlineResult()
+            res = _tl_new_compat("org.telegram.tlgen.TLGen_BotInlineResult_botInlineResult", "org.telegram.tgnet.TLRPC$TL_botInlineResult")
+            if res is None:
+                continue
             res.id = res_id
             res.type = "article"
             res.title = answer
             res.description = keywords
-            res.send_message = TLRPC.TL_botInlineMessageText()
+            res.send_message = _tl_new_compat("org.telegram.tlgen.TLGen_BotInlineMessage_botInlineMessageText", "org.telegram.tgnet.TLRPC$TL_botInlineMessageText")
+            if res.send_message is None:
+                continue
             res.send_message.message = answer
             res.send_message.no_webpage = True
             results.add(res)

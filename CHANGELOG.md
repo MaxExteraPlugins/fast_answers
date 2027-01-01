@@ -1,3 +1,7 @@
+## v1.1.4
+• объекты `TL_user`, `TL_botInlineResult`, `TL_botInlineMessageText` и проверка `isinstance` адаптированы под `TLGen_*` на 13.5.0
+• обновлён `resolveUsername` в блоке канала автора под `TLMethod_contacts_resolveUsername`
+
 ## v1.1.3
 • обновлена минимальная поддерживаемая версия до 13.1.1
 • ссылки автора и кнопка исходного кода теперь встроены в плагин без фоновой загрузки из сети
